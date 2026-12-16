@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Semáforo de Ruido — Instalador Web para M5Stack Core2</title>
+    <meta name="description" content="Instala el firmware Semáforo de Ruido en tu M5Stack Core2 directamente desde el navegador por USB-C usando Web Serial." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+</head>
+<body>
+    <main class="page">
+        <header class="topbar">
+            <div class="brand">
+                <div class="traffic-dots" aria-hidden="true">
+                    <span class="dot-r"></span>
+                    <span class="dot-y"></span>
+                    <span class="dot-g"></span>
+                </div>
+                <span class="brand-name">Semáforo de Ruido · M5Stack Core2</span>
+            </div>
+            <div class="topbar-meta">
+                <span class="version-tag" id="fw-version">v1.0.0</span>
+                <a href="https://github.com/jpautom/noise_indicator" target="_blank" rel="noopener noreferrer">Repositorio GitHub</a>
+            </div>
+        </header>
+
+        <section class="hero" aria-label="Instalación del firmware">
+            <div class="hero-copy">
+                <h1>Instala el Semáforo de Ruido desde el navegador</h1>
+                <p class="lead">
+                    Carga el binario compilado directamente en tu M5Stack Core2 (v1.0, v1.1 o v1.3) por cable USB-C sin instalar ESP-IDF ni herramientas de línea de comandos.
+                </p>
+
+                <div class="flash-panel">
+                    <div class="flash-actions">
+                        <esp-web-install-button id="esp-install-btn" manifest="./manifest.json">
+                            <button slot="activate" id="flash-trigger" class="btn-primary" type="button">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+                                </svg>
+                                Instalar en M5Stack Core2
+                            </button>
+                            <span slot="unsupported">
+                                <button class="btn-primary" type="button" disabled style="opacity:0.55;cursor:not-allowed;">
+                                    Web Serial no disponible en este navegador
+                                </button>
+                            </span>
+                            <span slot="not-allowed">
+                                <button class="btn-primary" type="button" disabled style="opacity:0.55;cursor:not-allowed;">
+                                    Requiere HTTPS o localhost
+                                </button>
+                            </span>
+                        </esp-web-install-button>
+
+                        <a class="btn-secondary" href="./firmware/noise_indicator_merged.bin" download="noise_indicator_merged.bin">
+                            Descargar .bin único
+                        </a>
+                    </div>
+
+                    <p class="flash-note">
+                        Compatible con Google Chrome, Microsoft Edge y Opera de escritorio sobre USB-C.
+                    </p>
+
+                    <div id="browser-notice" class="notice notice-warn" role="alert"></div>
+                    <div id="protocol-notice" class="notice notice-info" role="status"></div>
+
+                    <dl class="firmware-meta">
+                        <div>
+                            <dt>Dispositivo</dt>
+                            <dd>ESP32 · Core2</dd>
+                        </div>
+                        <div>
+                            <dt>Filtro acústico</dt>
+                            <dd>IEC 61672 dBA</dd>
+                        </div>
+                        <div>
+                            <dt>Tamaño binario</dt>
+                            <dd id="fw-size">Cargando...</dd>
+                        </div>
+                    </dl>
+                </div>
+            </div>
+
+            <aside class="device-card" aria-label="Vista previa interactiva de la pantalla Core2">
+                <div class="device-bezel">
+                    <div id="sim-screen" class="device-screen state-green" role="button" tabindex="0" title="Pulsa para alternar Flood / Semáforo">
+                        <div class="screen-top">
+                            <span class="screen-pill" id="sim-preset-pill">Bajo</span>
+                            <span class="screen-pill" id="sim-status-pill">88%</span>
+                        </div>
+                        <div class="screen-main">
+                            <div class="semaforo-housing" aria-hidden="true">
+                                <span class="lamp lamp-r"></span>
+                                <span class="lamp lamp-y"></span>
+                                <span class="lamp lamp-g"></span>
+                            </div>
+                            <div class="readout">
+                                <span class="readout-num" id="sim-db-num">52</span>
+                                <span class="readout-unit">dB</span>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="bar-wrap">
+                                <div class="bar-fill" id="sim-bar-fill" style="width: 31%;"></div>
+                                <div class="bar-tick bar-tick-y" id="sim-tick-y" style="left: 40%;"></div>
+                                <div class="bar-tick bar-tick-r" id="sim-tick-r" style="left: 54%;"></div>
+                            </div>
+                            <div class="screen-hints">
+                                <span>A: Modo</span>
+                                <span id="sim-hint-b">B: Silenc.</span>
+                                <span>C: Ajustes</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="device-cap-buttons">
+                        <button type="button" class="cap-btn" id="sim-btn-a" aria-label="Botón A: Cambiar modo" title="Botón A: Cambiar modo"></button>
+                        <button type="button" class="cap-btn" id="sim-btn-b" aria-label="Botón B: Silenciar aviso" title="Botón B: Silenciar aviso"></button>
+                        <button type="button" class="cap-btn" id="sim-btn-c" aria-label="Botón C: Alternar vista" title="Alternar vista"></button>
+                    </div>
+                </div>
+
+                <div class="sim-controls">
+                    <label class="sim-row" for="sim-slider">
+                        <span>Simular ruido</span>
+                        <input id="sim-slider" type="range" min="32" max="92" value="52" />
+                        <span style="font-family:var(--font-mono);min-width:48px;text-align:right;" id="sim-slider-val">52 dB</span>
+                    </label>
+                    <p class="sim-caption">
+                        Toca la pantalla simulada para alternar <strong>Flood / Semáforo</strong> o pulsa el botón rojo <strong>A</strong> para cambiar de preset.
+                    </p>
+                </div>
+            </aside>
+        </section>
+
+        <section class="sections">
+            <article class="section-card">
+                <h2>Pasos de instalación</h2>
+                <ol class="steps-list">
+                    <li><strong>Conecta el M5Stack Core2</strong> al ordenador con un cable USB-C de datos (los drivers CP210x o CH9102 suelen instalarse automáticamente).</li>
+                    <li>Pulsa <strong>Instalar en M5Stack Core2</strong> y selecciona el puerto serie correspondiente en la ventana del navegador.</li>
+                    <li>Espera unos 30 segundos hasta que finalice la carga y el equipo reinicie en la vista verde <strong>Flood</strong>.</li>
+                    <li>Opcional: abre <strong>Ajustes (Botón C)</strong> y ajusta <strong>Calib.</strong> comparando con una app sonómetro dBA en tu móvil.</li>
+                </ol>
+            </article>
+
+            <article class="section-card">
+                <h2>Controles en el Core2</h2>
+                <table class="controls-table">
+                    <thead>
+                        <tr>
+                            <th>Control</th>
+                            <th>Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="key-badge">Tocar pantalla</span></td>
+                            <td>Alterna vista <strong>Flood</strong> ↔ <strong>Semáforo</strong></td>
+                        </tr>
+                        <tr>
+                            <td><span class="key-badge">Botón A</span></td>
+                            <td>Cambia preset: <strong>Silencio</strong> (48/58) · <strong>Bajo</strong> (58/68) · <strong>Grupo</strong> (68/78)</td>
+                        </tr>
+                        <tr>
+                            <td><span class="key-badge">Botón B</span></td>
+                            <td>Pulsación corta: silencia aviso · Mantener 1,5 s: bloquea/desbloquea</td>
+                        </tr>
+                        <tr>
+                            <td><span class="key-badge">Botón C</span></td>
+                            <td>Abre o cierra <strong>Ajustes</strong> (Sensib., Calib., Volumen, Reposo)</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </article>
+        </section>
+
+        <section class="cli-card" aria-label="Descarga directa y flasheo con esptool">
+            <h2>Alternativa por línea de comandos (esptool)</h2>
+            <p>
+                Si prefieres cargar el binario manualmente o desde otro navegador, descarga el archivo fusionado y ejecuta:
+            </p>
+            <pre class="code-block"><code>esptool.py --chip esp32 --baud 460800 write_flash 0x0 noise_indicator_merged.bin</code></pre>
+            <div class="downloads-row">
+                <a class="download-chip" href="./firmware/noise_indicator_merged.bin" download>noise_indicator_merged.bin (0x0)</a>
+                <a class="download-chip" href="./firmware/bootloader.bin" download>bootloader.bin (0x1000)</a>
+                <a class="download-chip" href="./firmware/partition-table.bin" download>partition-table.bin (0x8000)</a>
+                <a class="download-chip" href="./firmware/noise_indicator.bin" download>noise_indicator.bin (0x10000)</a>
+            </div>
+        </section>
+
+        <footer class="footer">
+            <span>ESP-IDF v5.4 · M5Unified · 100% offline en el dispositivo</span>
+            <span>Web Serial Flasher basado en ESP Web Tools</span>
+        </footer>
+    </main>
+
+    <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+idf_component_register(
+    SRCS
+        "main.cpp"
+        "config_store.cpp"
+        "a_weighting.cpp"
+        "audio_meter.cpp"
+        "traffic_state.cpp"
+        "power_mgr.cpp"
+        "ui_renderer.cpp"
+    INCLUDE_DIRS
+        "."
+    PRIV_REQUIRES
+        nvs_flash
+        esp_timer
+)

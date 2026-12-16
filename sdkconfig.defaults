@@ -1,0 +1,30 @@
+# M5Stack Core2 (ESP32, 16 MB Flash, 8 MB PSRAM) — Battery-Optimized Defaults
+CONFIG_IDF_TARGET="esp32"
+
+# CPU frequency: 80 MHz gives substantial battery savings while easily handling
+# 16 kHz IIR DSP + 20 Hz double-buffered UI rendering.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=80
+
+# Flash & PSRAM (Core2 v1.0 / v1.1 / v1.3)
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_TYPE_AUTO=y
+CONFIG_SPIRAM_SPEED_40M=y
+CONFIG_SPIRAM_BOOT_INIT=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
+
+# Radios disabled (purely standalone & offline, saves power and flash)
+CONFIG_ESP_WIFI_ENABLED=n
+CONFIG_BT_ENABLED=n
+
+# Lean C++ build
+CONFIG_COMPILER_CXX_EXCEPTIONS=n
+CONFIG_COMPILER_CXX_RTTI=n
+
+# 1 ms FreeRTOS tick resolution for responsive audio/UI timing
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
