@@ -9,6 +9,7 @@
 
 #include "audio_meter.hpp"
 #include "config_store.hpp"
+#include "noise_history.hpp"
 #include "power_mgr.hpp"
 #include "traffic_state.hpp"
 #include "ui_renderer.hpp"
@@ -63,6 +64,9 @@ extern "C" void app_main(void) {
 
     noise::TrafficStateMachine traffic_sm;
     traffic_sm.reset(boot_ms);
+
+    noise::NoiseHistory noise_history;
+    noise_history.reset(boot_ms);
 
     noise::AudioMeter audio_meter;
     audio_meter.setCalibrationOffsetDb(static_cast<float>(app_cfg.calibration_offset_db));
@@ -184,6 +188,7 @@ extern "C" void app_main(void) {
 
         // Read atomic smoothed dBA and advance anti-flicker traffic light state machine
         const float live_dba = audio_meter.smoothedDba();
+        noise_history.addSample(live_dba, loop_start_ms);
         const noise::ThresholdPair thresholds = noise::effectiveThresholds(app_cfg);
         const auto sm_res = traffic_sm.update(live_dba, thresholds, app_cfg.chime_muted, loop_start_ms);
 
@@ -223,6 +228,7 @@ extern "C" void app_main(void) {
         model.thresholds = thresholds;
         model.config = app_cfg;
         model.power = pwr;
+        model.history = &noise_history;
         model.controls_locked = controls_locked;
         model.in_settings = in_settings;
         model.red_pulse_01 = red_pulse_01;

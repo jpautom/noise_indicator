@@ -5,6 +5,7 @@ idf_component_register(
         "a_weighting.cpp"
         "audio_meter.cpp"
         "traffic_state.cpp"
+        "noise_history.cpp"
         "power_mgr.cpp"
         "ui_renderer.cpp"
     INCLUDE_DIRS

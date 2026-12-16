@@ -6,6 +6,7 @@
 
 #include "a_weighting.hpp"
 #include "config_store.hpp"
+#include "noise_history.hpp"
 #include "power_mgr.hpp"
 #include "traffic_state.hpp"
 #include "ui_renderer.hpp"
@@ -204,7 +205,7 @@ void testTrafficStateFastRedAndHysteresisHold() {
     EXPECT_TRUE(sm.update(54.0f, th, false, t).state == noise::LightState::Green);
 }
 
-void testTrafficStateChimeCooldownAndMute() {
+void testTrafficStateChimeRepeatAndMute() {
     noise::TrafficStateMachine sm;
     const noise::ThresholdPair th{58.0f, 68.0f};
     uint32_t t = 0;
@@ -218,49 +219,55 @@ void testTrafficStateChimeCooldownAndMute() {
     }
     EXPECT_TRUE(sm.state() == noise::LightState::Red);
 
-    // Step down to Yellow (4000 ms quiet)
-    for (int i = 0; i < 80; ++i) {
+    // Stay in Red for 12 s while muted -> still no chime
+    for (int i = 0; i < 240; ++i) {
+        t += 50;
+        auto r = sm.update(80.0f, th, true, t);
+        EXPECT_TRUE(!r.should_chime);
+    }
+
+    // Unmute while still in Red -> chimes immediately, then repeats every 10 s
+    t += 50;
+    {
+        auto r = sm.update(80.0f, th, false, t);
+        EXPECT_TRUE(r.state == noise::LightState::Red);
+        EXPECT_TRUE(r.should_chime);
+    }
+
+    // Next 9.95 s in Red -> no chime yet
+    for (int i = 0; i < 199; ++i) {
+        t += 50;
+        auto r = sm.update(80.0f, th, false, t);
+        EXPECT_TRUE(!r.should_chime);
+    }
+    // Exactly +10.0 s in Red -> repeat chime fires!
+    t += 50;
+    {
+        auto r = sm.update(80.0f, th, false, t);
+        EXPECT_TRUE(r.state == noise::LightState::Red);
+        EXPECT_TRUE(r.should_chime);
+    }
+
+    // Another +10.0 s in Red -> third chime fires!
+    int chimes = 0;
+    for (int i = 0; i < 200; ++i) {
+        t += 50;
+        auto r = sm.update(80.0f, th, false, t);
+        if (r.should_chime) ++chimes;
+    }
+    EXPECT_TRUE(chimes == 1);
+
+    // Step down to Yellow -> never chimes while Yellow even after 15 s
+    for (int i = 0; i < 80; ++i) {  // 4 s quiet -> Yellow
         t += 50;
         sm.update(40.0f, th, false, t);
     }
     EXPECT_TRUE(sm.state() == noise::LightState::Yellow);
-
-    // Re-enter Red with mute = false -> first chime fires!
-    bool chimed = false;
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 300; ++i) {  // 15 s in Yellow
         t += 50;
-        auto r = sm.update(80.0f, th, false, t);
-        if (r.should_chime) chimed = true;
+        auto r = sm.update(60.0f, th, false, t);
+        EXPECT_TRUE(!r.should_chime);
     }
-    EXPECT_TRUE(chimed);
-    const uint32_t first_chime_t = t;
-
-    // Step down to Yellow (4 s) and immediately re-enter Red (< 15 s cooldown) -> NO chime
-    for (int i = 0; i < 80; ++i) {
-        t += 50;
-        sm.update(40.0f, th, false, t);
-    }
-    chimed = false;
-    for (int i = 0; i < 12; ++i) {
-        t += 50;
-        auto r = sm.update(80.0f, th, false, t);
-        if (r.should_chime) chimed = true;
-    }
-    EXPECT_TRUE((t - first_chime_t) < noise::TrafficStateMachine::kChimeCooldownMs);
-    EXPECT_TRUE(!chimed);
-
-    // Wait out remaining cooldown (> 15 s total) in Yellow, then re-enter Red -> chimes again!
-    for (int i = 0; i < 240; ++i) {  // 12 s quiet (Red->Yellow->Green)
-        t += 50;
-        sm.update(40.0f, th, false, t);
-    }
-    chimed = false;
-    for (int i = 0; i < 12; ++i) {
-        t += 50;
-        auto r = sm.update(80.0f, th, false, t);
-        if (r.should_chime) chimed = true;
-    }
-    EXPECT_TRUE(chimed);
 }
 
 void testConfigPresetsAndSettingsTouch() {
@@ -298,9 +305,9 @@ void testConfigPresetsAndSettingsTouch() {
 }
 
 void testPowerManagerBrightnessAndAutoOff() {
-    // Adaptive brightness table
-    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, false, 0.0f) == 76);
-    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, true, 0.0f) == 165);
+    // Adaptive brightness table (very low in Green to save battery)
+    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, false, 0.0f) == 32);
+    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, true, 0.0f) == 64);
     EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Yellow, false, false, 0.0f) == 192);
     EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Yellow, false, true, 0.0f) == 230);
     EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Red, false, false, 0.0f) == 178);
@@ -336,6 +343,31 @@ void testPowerManagerBrightnessAndAutoOff() {
     EXPECT_TRUE(s5.should_power_off);
 }
 
+void testNoiseHistoryFiveMinuteRingBuffer() {
+    noise::NoiseHistory hist;
+    hist.reset(0);
+
+    // First sample immediately seeds point 0
+    hist.addSample(50.0f, 0);
+    EXPECT_TRUE(hist.count() == 1);
+    EXPECT_NEAR(hist.atOldest(0), 50.0f, 0.01f);
+
+    // Feed 1 second of 70 dB samples at 20 Hz -> commits smoothed point 1: 50 + 0.25*(70-50) = 55
+    for (uint32_t t = 50; t <= 1000; t += 50) {
+        hist.addSample(70.0f, t);
+    }
+    EXPECT_TRUE(hist.count() == 2);
+    EXPECT_NEAR(hist.latest(), 55.0f, 0.05f);
+
+    // Feed 350 more seconds (exceeds 300 s = 5 min capacity) at 80 dB -> caps at 300 and wraps cleanly
+    for (uint32_t s = 2; s <= 350; ++s) {
+        hist.addSample(80.0f, s * 1000u);
+    }
+    EXPECT_TRUE(hist.count() == noise::NoiseHistory::kCapacity);
+    EXPECT_NEAR(hist.latest(), 80.0f, 0.05f);
+    EXPECT_NEAR(hist.atOldest(0), 80.0f, 0.1f);
+}
+
 }  // namespace
 
 int main() {
@@ -344,9 +376,10 @@ int main() {
     testSoundLevelProcessorSmoothingAndCalib();
     testTrafficStateAntiSpikeAndEscalation();
     testTrafficStateFastRedAndHysteresisHold();
-    testTrafficStateChimeCooldownAndMute();
+    testTrafficStateChimeRepeatAndMute();
     testConfigPresetsAndSettingsTouch();
     testPowerManagerBrightnessAndAutoOff();
+    testNoiseHistoryFiveMinuteRingBuffer();
 
     if (g_failures == 0) {
         std::printf("ALL HOST TESTS PASSED!\n");

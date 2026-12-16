@@ -137,8 +137,8 @@ TrafficUpdateResult TrafficStateMachine::update(float dba,
     res.state_changed = (state_ != prev_state);
     res.entered_red = (state_ == LightState::Red && prev_state != LightState::Red);
 
-    if (res.entered_red && !chime_muted) {
-        if (!has_chimed_ || (now_ms - last_chime_ms_) >= kChimeCooldownMs) {
+    if (state_ == LightState::Red && !chime_muted) {
+        if (!has_chimed_ || (now_ms - last_chime_ms_) >= kRedRepeatChimeMs) {
             res.should_chime = true;
             has_chimed_ = true;
             last_chime_ms_ = now_ms;

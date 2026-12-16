@@ -201,6 +201,7 @@ void UiRenderer::render(const UiModel& model, bool force) {
     RenderKey key{};
     key.display_db = disp_db;
     key.bar_fill_px = bar_px;
+    key.history_rev = (model.history != nullptr) ? model.history->revision() : 0u;
     key.state = model.state;
     key.view_mode = model.config.view_mode;
     key.preset = model.config.preset;
@@ -278,9 +279,9 @@ void UiRenderer::drawFloodView(const UiModel& m) {
 
     drawTopBar(m, pill, kColWhite);
 
-    // Oversized live dB readout in center for maximum classroom visibility
+    // Oversized live dB readout for high classroom visibility
     const int disp_db = static_cast<int>(std::lround(m.dba));
-    char num_buf[8];
+    char num_buf[16];
     std::snprintf(num_buf, sizeof(num_buf), "%d", disp_db);
 
     canvas_.setTextColor(kColWhite);
@@ -292,14 +293,17 @@ void UiRenderer::drawFloodView(const UiModel& m) {
     const int num_cx = (kScreenW - total_w) / 2 + num_w / 2;
     const int unit_x = (kScreenW - total_w) / 2 + num_w + 10;
 
-    canvas_.drawString(num_buf, num_cx, 106);
+    canvas_.drawString(num_buf, num_cx, 74);
 
     canvas_.setFont(&fonts::FreeSansBold18pt7b);
     canvas_.setTextDatum(bottom_left);
-    canvas_.drawString("dB", unit_x, 140);
+    canvas_.drawString("dB", unit_x, 108);
 
-    // Wide horizontal loudness bar with Yellow & Red threshold markers
-    drawLoudnessBar(18, 170, 284, 24, m.dba, m.thresholds, pill, bar_fill, kColWhite);
+    // Compact horizontal live loudness bar with Yellow & Red threshold markers
+    drawLoudnessBar(18, 119, 284, 14, m.dba, m.thresholds, pill, bar_fill, kColWhite);
+
+    // Rolling 5-minute smoothed line graph
+    drawHistoryGraph(18, 141, 284, 72, m.history, m.thresholds, pill, kColWhite, kColWhite, bar_fill);
 
     drawBottomHints(m, kColWhite);
 }
@@ -315,16 +319,16 @@ void UiRenderer::drawSemaforoView(const UiModel& m) {
     drawTopBar(m, kColHousing, kColBorder);
 
     // Left vertical traffic-light housing
-    constexpr int hx = 18;
-    constexpr int hy = 42;
-    constexpr int hw = 86;
-    constexpr int hh = 166;
+    constexpr int hx = 16;
+    constexpr int hy = 40;
+    constexpr int hw = 84;
+    constexpr int hh = 173;
     canvas_.fillRoundRect(hx, hy, hw, hh, 16, kColHousing);
     canvas_.drawRoundRect(hx, hy, hw, hh, 16, kColBorder);
 
     const int cx = hx + hw / 2;
-    constexpr int r = 21;
-    const int ys[3] = {hy + 31, hy + 83, hy + 135};  // Red, Amber, Green
+    constexpr int r = 20;
+    const int ys[3] = {hy + 31, hy + 86, hy + 141};  // Red, Amber, Green
 
     auto drawLamp = [&](int cy, bool active, uint16_t on_col, uint16_t hi_col, uint16_t off_col, bool pulse) {
         if (active) {
@@ -332,7 +336,7 @@ void UiRenderer::drawSemaforoView(const UiModel& m) {
             canvas_.drawCircle(cx, cy, halo_r, hi_col);
             canvas_.drawCircle(cx, cy, halo_r - 1, on_col);
             canvas_.fillCircle(cx, cy, r, on_col);
-            canvas_.fillCircle(cx - 6, cy - 6, 6, hi_col);
+            canvas_.fillCircle(cx - 5, cy - 5, 5, hi_col);
         } else {
             canvas_.fillCircle(cx, cy, r, off_col);
             canvas_.drawCircle(cx, cy, r, kColBorder);
@@ -344,9 +348,9 @@ void UiRenderer::drawSemaforoView(const UiModel& m) {
     drawLamp(ys[1], m.state == LightState::Yellow, kColLampYelOn, kColLampYelHi, kColLampYelOff, false);
     drawLamp(ys[2], m.state == LightState::Green,  kColLampGrnOn, kColLampGrnHi, kColLampGrnOff, false);
 
-    // Right panel: large live dBA + horizontal threshold bar
+    // Right panel: large live dBA + live bar + rolling 5-minute smoothed line graph
     const int disp_db = static_cast<int>(std::lround(m.dba));
-    char num_buf[8];
+    char num_buf[16];
     std::snprintf(num_buf, sizeof(num_buf), "%d", disp_db);
 
     uint16_t num_col = kColLampGrnOn;
@@ -355,21 +359,102 @@ void UiRenderer::drawSemaforoView(const UiModel& m) {
 
     canvas_.setTextColor(num_col);
     canvas_.setTextDatum(middle_center);
-    if (disp_db >= 100) {
-        canvas_.setFont(&fonts::DejaVu56);
-    } else {
-        canvas_.setFont(&fonts::Font8);
-    }
-    canvas_.drawString(num_buf, 212, 102);
+    canvas_.setFont(&fonts::DejaVu56);
+    const int num_w = canvas_.textWidth(num_buf);
+    const int unit_w = 34;
+    const int total_w = num_w + 6 + unit_w;
+    const int right_cx = 208;
+    const int num_cx = right_cx - total_w / 2 + num_w / 2;
+    const int unit_x = right_cx - total_w / 2 + num_w + 6;
+
+    canvas_.drawString(num_buf, num_cx, 74);
 
     canvas_.setFont(&fonts::FreeSansBold12pt7b);
     canvas_.setTextColor(kColMutedText);
-    canvas_.setTextDatum(top_center);
-    canvas_.drawString("dBA", 212, 146);
+    canvas_.setTextDatum(bottom_left);
+    canvas_.drawString("dB", unit_x, 96);
 
-    drawLoudnessBar(122, 178, 180, 22, m.dba, m.thresholds, kColHousing, num_col, kColBorder);
+    drawLoudnessBar(112, 119, 192, 14, m.dba, m.thresholds, kColHousing, num_col, kColBorder);
+    drawHistoryGraph(112, 141, 192, 72, m.history, m.thresholds, kColHousing, num_col, kColBorder, kColMutedText);
 
     drawBottomHints(m, kColMutedText);
+}
+
+void UiRenderer::drawHistoryGraph(int x, int y, int w, int h, const NoiseHistory* history,
+                                  ThresholdPair th, uint16_t bg_col, uint16_t line_col,
+                                  uint16_t border_col, uint16_t label_col) {
+    constexpr float kGraphMinDb = 35.0f;
+    constexpr float kGraphMaxDb = 95.0f;
+
+    canvas_.fillRoundRect(x, y, w, h, 8, bg_col);
+    canvas_.drawRoundRect(x, y, w, h, 8, border_col);
+
+    const int px = x + 6;
+    const int py = y + 6;
+    const int pw = w - 12;
+    const int ph = h - 18;  // Reserve bottom 12 px for "-5m" / "ahora" labels
+    if (pw < 8 || ph < 8) {
+        return;
+    }
+
+    auto dbToY = [&](float db) -> int {
+        const float norm = (db - kGraphMinDb) / (kGraphMaxDb - kGraphMinDb);
+        const float clamped = std::max(0.0f, std::min(norm, 1.0f));
+        return py + ph - 1 - static_cast<int>(std::lround(clamped * static_cast<float>(ph - 1)));
+    };
+
+    auto drawDashedHLine = [&](int ly, uint16_t col) {
+        for (int dx = px; dx < px + pw; dx += 6) {
+            const int seg_end = std::min(dx + 2, px + pw - 1);
+            canvas_.drawFastHLine(dx, ly, seg_end - dx + 1, col);
+        }
+    };
+
+    // Yellow and Red threshold reference lines
+    drawDashedHLine(dbToY(th.yellow_db), kColWarnYellow);
+    drawDashedHLine(dbToY(th.red_db), kColWarnRed);
+
+    // Plot continuous smoothed line right-aligned over the 5-minute window
+    if (history != nullptr && history->count() > 0) {
+        const size_t n = history->count();
+        constexpr float kSpan = static_cast<float>(NoiseHistory::kCapacity - 1);
+        const int right_x = px + pw - 1;
+
+        auto idxToX = [&](size_t i) -> int {
+            const float age_steps = static_cast<float>((n - 1u) - i);
+            const float offset = (age_steps / kSpan) * static_cast<float>(pw - 1);
+            return right_x - static_cast<int>(std::lround(offset));
+        };
+
+        if (n == 1) {
+            const int cx = right_x;
+            const int cy = dbToY(history->atOldest(0));
+            canvas_.fillCircle(cx, cy, 2, line_col);
+        } else {
+            int prev_x = idxToX(0);
+            int prev_y = dbToY(history->atOldest(0));
+            for (size_t i = 1; i < n; ++i) {
+                const int cur_x = idxToX(i);
+                const int cur_y = dbToY(history->atOldest(i));
+                canvas_.drawLine(prev_x, prev_y, cur_x, cur_y, line_col);
+                // 2-pixel stroke for crisp readability
+                const int py1 = std::min(prev_y + 1, py + ph - 1);
+                const int cy1 = std::min(cur_y + 1, py + ph - 1);
+                canvas_.drawLine(prev_x, py1, cur_x, cy1, line_col);
+                prev_x = cur_x;
+                prev_y = cur_y;
+            }
+            canvas_.fillCircle(prev_x, prev_y, 2, line_col);
+        }
+    }
+
+    // Minimal time-axis labels
+    canvas_.setFont(&fonts::Font0);
+    canvas_.setTextColor(label_col);
+    canvas_.setTextDatum(bottom_left);
+    canvas_.drawString("-5m", px, y + h - 2);
+    canvas_.setTextDatum(bottom_right);
+    canvas_.drawString("ahora", px + pw, y + h - 2);
 }
 
 void UiRenderer::drawSettingsOverlay(const UiModel& m) {

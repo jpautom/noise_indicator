@@ -24,7 +24,7 @@ struct TrafficUpdateResult {
 // - Escalates after 1.2 s sustained noise (or 0.6 s if >= red_th + 8 dB)
 // - Holds Yellow/Red for at least 2.5 s before stepping down
 // - Requires 1.5 s below (threshold - 3 dB) to step down
-// - Enforces 15 s chime cooldown on Red entry
+// - Plays warning chime on Red entry and repeats every 10 s while Red (unless muted)
 class TrafficStateMachine {
 public:
     static constexpr uint32_t kEscalationMs = 1200;
@@ -33,7 +33,8 @@ public:
     static constexpr uint32_t kMinHoldMs = 2500;
     static constexpr uint32_t kStepDownMs = 1500;
     static constexpr float kHysteresisDb = 3.0f;
-    static constexpr uint32_t kChimeCooldownMs = 15000;
+    static constexpr uint32_t kRedRepeatChimeMs = 10000;
+    static constexpr uint32_t kChimeCooldownMs = kRedRepeatChimeMs;
 
     void reset(uint32_t now_ms = 0);
 

@@ -26,7 +26,7 @@ uint8_t computeAdaptiveBrightness(LightState state,
     }
     switch (state) {
         case LightState::Green:
-            return on_usb ? 165 : 76;   // ~65% on USB-C, ~30% on battery
+            return on_usb ? 64 : 32;    // Very low backlight (~2.60 V on battery for AXP192 & AXP2101) to save battery
         case LightState::Yellow:
             return on_usb ? 230 : 192;  // ~90% on USB-C, ~75% on battery
         case LightState::Red: {

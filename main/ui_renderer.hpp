@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "config_store.hpp"
+#include "noise_history.hpp"
 #include "power_mgr.hpp"
 #include "traffic_state.hpp"
 
@@ -25,6 +26,7 @@ struct UiModel {
     ThresholdPair thresholds{58.0f, 68.0f};
     AppConfig config{};
     PowerStatus power{};
+    const NoiseHistory* history = nullptr;
     bool controls_locked = false;
     bool in_settings = false;
     float red_pulse_01 = 0.0f;
@@ -49,6 +51,7 @@ private:
     struct RenderKey {
         int display_db = -1;
         int bar_fill_px = -1;
+        uint32_t history_rev = 0;
         LightState state = LightState::Green;
         ViewMode view_mode = ViewMode::Flood;
         Preset preset = Preset::Bajo;
@@ -70,6 +73,7 @@ private:
         bool operator==(const RenderKey& o) const {
             return display_db == o.display_db &&
                    bar_fill_px == o.bar_fill_px &&
+                   history_rev == o.history_rev &&
                    state == o.state &&
                    view_mode == o.view_mode &&
                    preset == o.preset &&
@@ -96,6 +100,9 @@ private:
     void drawTopBar(const UiModel& m, uint16_t pill_bg, uint16_t border_col);
     void drawLoudnessBar(int x, int y, int w, int h, float dba, ThresholdPair th,
                          uint16_t track_col, uint16_t fill_col, uint16_t border_col);
+    void drawHistoryGraph(int x, int y, int w, int h, const NoiseHistory* history,
+                          ThresholdPair th, uint16_t bg_col, uint16_t line_col,
+                          uint16_t border_col, uint16_t label_col);
     void drawBottomHints(const UiModel& m, uint16_t text_col);
     void drawToastOverlay(const char* text, bool is_locked);
     void drawAutoOffOverlay(uint8_t countdown_sec);
