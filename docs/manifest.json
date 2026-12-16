@@ -1,14 +1,14 @@
 {
   "name": "Semáforo de Ruido — M5Stack Core2",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32",
       "parts": [
-        { "path": "firmware/bootloader.bin", "offset": 4096 },
-        { "path": "firmware/partition-table.bin", "offset": 32768 },
-        { "path": "firmware/noise_indicator.bin", "offset": 65536 }
+        { "path": "firmware/bootloader.bin?v=1.0.2", "offset": 4096 },
+        { "path": "firmware/partition-table.bin?v=1.0.2", "offset": 32768 },
+        { "path": "firmware/noise_indicator.bin?v=1.0.2", "offset": 65536 }
       ]
     }
   ]

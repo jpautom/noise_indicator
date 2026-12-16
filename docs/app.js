@@ -92,8 +92,16 @@
         browserNotice.classList.add("visible");
     }
 
-    // Read firmware version & merged binary size dynamically
-    fetch("./manifest.json", { cache: "no-store" })
+    // Always bust browser/CDN cache on manifest.json so esp-web-tools fetches the newest build
+    const cacheBust = Date.now();
+    const manifestUrl = `./manifest.json?t=${cacheBust}`;
+    const installBtn = document.getElementById("esp-install-btn");
+    if (installBtn) {
+        installBtn.setAttribute("manifest", manifestUrl);
+    }
+
+    // Read firmware version & app binary size dynamically
+    fetch(manifestUrl, { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .then((manifest) => {
             if (manifest && manifest.version) {
@@ -103,7 +111,7 @@
         })
         .catch(() => {});
 
-    fetch("./firmware/noise_indicator.bin", { method: "HEAD", cache: "no-store" })
+    fetch(`./firmware/noise_indicator.bin?t=${cacheBust}`, { method: "HEAD", cache: "no-store" })
         .then((res) => {
             const bytes = Number(res.headers.get("content-length") || 0);
             const sizeEl = document.getElementById("fw-size");

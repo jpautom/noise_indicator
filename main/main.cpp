@@ -41,7 +41,7 @@ extern "C" void app_main(void) {
     // Configure Btn B hold threshold for 1.5 s control lock/unlock
     M5.BtnB.setHoldThresh(kBtnBLockHoldMs);
 
-    ESP_LOGI(kTag, "M5Stack Core2 Noise Traffic Light starting...");
+    ESP_LOGI(kTag, "M5Stack Core2 Noise Traffic Light %s starting...", noise::kAppVersion);
 
     // 2. Load persisted settings from NVS
     noise::ConfigStore config_store;

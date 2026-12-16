@@ -155,6 +155,13 @@ bool UiRenderer::init() {
     // Core2's ILI9342 panel is natively 320x240 landscape at rotation 0
     // (top of screen up, capacitive A/B/C buttons at bottom).
     M5.Display.setRotation(0);
+    if (M5.Display.width() < M5.Display.height()) {
+        M5.Display.setRotation(1);
+    }
+    ESP_LOGI(kTag, "Display ready: %dx%d rot=%u",
+             static_cast<int>(M5.Display.width()),
+             static_cast<int>(M5.Display.height()),
+             static_cast<unsigned>(M5.Display.getRotation()));
     M5.Display.setColorDepth(16);
 
     canvas_.setColorDepth(16);
@@ -368,11 +375,17 @@ void UiRenderer::drawSemaforoView(const UiModel& m) {
 void UiRenderer::drawSettingsOverlay(const UiModel& m) {
     canvas_.fillSprite(kColMenuBg);
 
-    // Header: "Ajustes" + live dBA readout for instant SPL calibration
+    // Header: "Ajustes" + firmware version + live dBA readout for instant SPL calibration
     canvas_.setFont(&fonts::FreeSansBold12pt7b);
     canvas_.setTextColor(kColWhite);
     canvas_.setTextDatum(middle_left);
     canvas_.drawString("Ajustes", 14, 18);
+    const int title_w = canvas_.textWidth("Ajustes");
+
+    canvas_.setFont(&fonts::Font2);
+    canvas_.setTextColor(kColMutedText);
+    canvas_.setTextDatum(middle_left);
+    canvas_.drawString(kAppVersion, 14 + title_w + 8, 20);
 
     char live_buf[24];
     std::snprintf(live_buf, sizeof(live_buf), "Vivo: %d dBA", static_cast<int>(std::lround(m.dba)));

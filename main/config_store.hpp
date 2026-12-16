@@ -4,6 +4,8 @@
 
 namespace noise {
 
+constexpr const char* kAppVersion = "v1.0.2";
+
 enum class Preset : uint8_t {
     Silencio = 0,
     Bajo = 1,
