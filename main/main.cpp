@@ -45,30 +45,32 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "M5Stack Core2 Noise Traffic Light %s starting...", noise::kAppVersion);
 
     // 2. Load persisted settings from NVS
-    noise::ConfigStore config_store;
+    // Keep large subsystems (AudioMeter 3.2 KB DMA buffers, NoiseHistory 1.2 KB ring buffer,
+    // UiRenderer canvas) in static storage rather than on app_main()'s FreeRTOS task stack.
+    static noise::ConfigStore config_store;
     config_store.init();
 
     noise::AppConfig app_cfg;
     config_store.load(app_cfg);
 
-    // 3. Initialize UI renderer, power manager, state machine, and audio task
-    noise::UiRenderer ui;
+    // 3. Initialize UI renderer, power manager, state machine, history, and audio task
+    static noise::UiRenderer ui;
     if (!ui.init()) {
         ESP_LOGE(kTag, "UI initialization failed");
     }
 
     const uint32_t boot_ms = monotonicMs();
 
-    noise::PowerMgr power_mgr;
+    static noise::PowerMgr power_mgr;
     power_mgr.init(boot_ms);
 
-    noise::TrafficStateMachine traffic_sm;
+    static noise::TrafficStateMachine traffic_sm;
     traffic_sm.reset(boot_ms);
 
-    noise::NoiseHistory noise_history;
+    static noise::NoiseHistory noise_history;
     noise_history.reset(boot_ms);
 
-    noise::AudioMeter audio_meter;
+    static noise::AudioMeter audio_meter;
     audio_meter.setCalibrationOffsetDb(static_cast<float>(app_cfg.calibration_offset_db));
     if (!audio_meter.start()) {
         ESP_LOGE(kTag, "AudioMeter failed to start");

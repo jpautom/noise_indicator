@@ -305,9 +305,9 @@ void testConfigPresetsAndSettingsTouch() {
 }
 
 void testPowerManagerBrightnessAndAutoOff() {
-    // Adaptive brightness table (very low in Green to save battery)
-    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, false, 0.0f) == 32);
-    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, true, 0.0f) == 64);
+    // Adaptive brightness table (very low in Green, safely above Core2 backlight LED knee)
+    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, false, 0.0f) == 64);
+    EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Green, false, true, 0.0f) == 96);
     EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Yellow, false, false, 0.0f) == 192);
     EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Yellow, false, true, 0.0f) == 230);
     EXPECT_TRUE(noise::computeAdaptiveBrightness(noise::LightState::Red, false, false, 0.0f) == 178);
