@@ -152,7 +152,9 @@ SettingsTouchAction handleSettingsTouch(int x, int y, AppConfig& cfg) {
 
 bool UiRenderer::init() {
 #ifdef ESP_PLATFORM
-    M5.Display.setRotation(1);
+    // Core2's ILI9342 panel is natively 320x240 landscape at rotation 0
+    // (top of screen up, capacitive A/B/C buttons at bottom).
+    M5.Display.setRotation(0);
     M5.Display.setColorDepth(16);
 
     canvas_.setColorDepth(16);
