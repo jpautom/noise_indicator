@@ -1,5 +1,8 @@
 #include "audio_meter.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #ifdef ESP_PLATFORM
 #include <M5Unified.h>
 #include "esp_log.h"
@@ -8,21 +11,100 @@
 namespace noise {
 
 namespace {
+
 #ifdef ESP_PLATFORM
 constexpr const char* kTag = "audio_meter";
 constexpr uint32_t kAudioTaskStackBytes = 4096;
 constexpr UBaseType_t kAudioTaskPriority = 5;
 constexpr BaseType_t kAudioTaskCore = (configNUM_CORES > 1) ? 1 : 0;
 #endif
+
+// Level 0 (0 s in Red): polite descending two-tone chime (A5 -> E5)
+constexpr ToneStep kPatternLevel0[] = {
+    {880.0f, 115, 20},
+    {659.25f, 145, 0},
+};
+
+// Level 1 (10 s in Red): firmer triple-beep (D6)
+constexpr ToneStep kPatternLevel1[] = {
+    {1174.66f, 95, 50},
+    {1174.66f, 95, 50},
+    {1318.51f, 130, 0},
+};
+
+// Level 2 (20 s in Red): dissonant tritone double-horn (F6 <-> B6)
+constexpr ToneStep kPatternLevel2[] = {
+    {1396.91f, 100, 25},
+    {1975.53f, 100, 45},
+    {1396.91f, 100, 25},
+    {1975.53f, 130, 0},
+};
+
+// Level 3 (30 s in Red): rapid high-pitched alternating alarm (2400 Hz <-> 1800 Hz)
+constexpr ToneStep kPatternLevel3[] = {
+    {2400.0f, 75, 25},
+    {1800.0f, 75, 25},
+    {2400.0f, 75, 25},
+    {1800.0f, 75, 25},
+    {2400.0f, 75, 25},
+    {2750.0f, 140, 0},
+};
+
+// Level 4 (40 s+ in Red): shrill urgent classroom siren (2800 Hz <-> 2000 Hz + piercing 3100 Hz finish)
+constexpr ToneStep kPatternLevel4[] = {
+    {2800.0f, 70, 15},
+    {2000.0f, 70, 15},
+    {2800.0f, 70, 15},
+    {2000.0f, 70, 15},
+    {2800.0f, 70, 15},
+    {2000.0f, 70, 15},
+    {2800.0f, 70, 15},
+    {3100.0f, 220, 0},
+};
+
 }  // namespace
+
+uint8_t computeEscalatedVolume(uint8_t base_volume, uint8_t level) {
+    static constexpr float kVolumeMultipliers[5] = {1.00f, 1.15f, 1.30f, 1.45f, 1.65f};
+    const uint8_t idx = (level > 4u) ? 4u : level;
+    const float scaled = std::round(static_cast<float>(base_volume) * kVolumeMultipliers[idx]);
+    return static_cast<uint8_t>(std::max(0.0f, std::min(scaled, 255.0f)));
+}
+
+const ToneStep* chimePatternForLevel(uint8_t level, size_t& out_count) {
+    switch (level) {
+        case 0:
+            out_count = sizeof(kPatternLevel0) / sizeof(kPatternLevel0[0]);
+            return kPatternLevel0;
+        case 1:
+            out_count = sizeof(kPatternLevel1) / sizeof(kPatternLevel1[0]);
+            return kPatternLevel1;
+        case 2:
+            out_count = sizeof(kPatternLevel2) / sizeof(kPatternLevel2[0]);
+            return kPatternLevel2;
+        case 3:
+            out_count = sizeof(kPatternLevel3) / sizeof(kPatternLevel3[0]);
+            return kPatternLevel3;
+        default:
+            out_count = sizeof(kPatternLevel4) / sizeof(kPatternLevel4[0]);
+            return kPatternLevel4;
+    }
+}
 
 void AudioMeter::setCalibrationOffsetDb(float offset_db) {
     cal_offset_db_.store(offset_db, std::memory_order_relaxed);
 }
 
-void AudioMeter::requestChime(uint8_t speaker_volume) {
-    chime_volume_.store(speaker_volume, std::memory_order_relaxed);
+void AudioMeter::requestChime(uint8_t base_speaker_volume, uint8_t escalation_level) {
+    chime_abort_.store(false, std::memory_order_relaxed);
+    chime_volume_.store(base_speaker_volume, std::memory_order_relaxed);
+    chime_level_.store(escalation_level, std::memory_order_relaxed);
     chime_pending_.store(true, std::memory_order_release);
+}
+
+void AudioMeter::cancelChime() {
+    chime_pending_.store(false, std::memory_order_release);
+    chime_abort_.store(true, std::memory_order_release);
 }
 
 bool AudioMeter::start() {
@@ -61,6 +143,7 @@ void AudioMeter::stop() {
     if (!running_.load(std::memory_order_acquire)) {
         return;
     }
+    chime_abort_.store(true, std::memory_order_release);
     running_.store(false, std::memory_order_release);
     // Wait up to 1 s for clean I2S teardown
     for (int i = 0; i < 100 && !task_exited_.load(std::memory_order_acquire); ++i) {
@@ -99,26 +182,45 @@ void AudioMeter::configureAndStartMic() {
     }
 }
 
-void AudioMeter::playChimeSequence(uint8_t volume) {
+void AudioMeter::playChimeSequence(uint8_t base_volume, uint8_t level) {
     // 1. Stop mic and release I2S0
     M5.Mic.end();
 
-    // 2. Start speaker and play gentle descending two-tone chime (A5 -> E5)
+    size_t step_count = 0;
+    const ToneStep* steps = chimePatternForLevel(level, step_count);
+    const uint8_t eff_vol = computeEscalatedVolume(base_volume, level);
+
+    // 2. Start speaker and play progressive alert sequence
     if (M5.Speaker.begin()) {
-        M5.Speaker.setVolume(volume);
+        M5.Speaker.setVolume(eff_vol);
 
-        M5.Speaker.tone(880.0f, 115);
-        while (M5.Speaker.isPlaying() && running_.load(std::memory_order_acquire)) {
-            vTaskDelay(pdMS_TO_TICKS(10));
-        }
+        for (size_t i = 0; i < step_count; ++i) {
+            if (!running_.load(std::memory_order_acquire) ||
+                chime_abort_.load(std::memory_order_acquire)) {
+                M5.Speaker.stop();
+                break;
+            }
 
-        if (running_.load(std::memory_order_acquire)) {
-            vTaskDelay(pdMS_TO_TICKS(20));
-            M5.Speaker.tone(659.25f, 145);
-            while (M5.Speaker.isPlaying() && running_.load(std::memory_order_acquire)) {
+            M5.Speaker.tone(steps[i].freq_hz, steps[i].duration_ms);
+            while (M5.Speaker.isPlaying()) {
+                if (!running_.load(std::memory_order_acquire) ||
+                    chime_abort_.load(std::memory_order_acquire)) {
+                    M5.Speaker.stop();
+                    break;
+                }
                 vTaskDelay(pdMS_TO_TICKS(10));
             }
-            // Brief acoustic tail wait before re-opening microphone
+
+            if (steps[i].pause_after_ms > 0 &&
+                running_.load(std::memory_order_acquire) &&
+                !chime_abort_.load(std::memory_order_acquire)) {
+                vTaskDelay(pdMS_TO_TICKS(steps[i].pause_after_ms));
+            }
+        }
+
+        // Brief acoustic tail wait before re-opening microphone
+        if (running_.load(std::memory_order_acquire) &&
+            !chime_abort_.load(std::memory_order_acquire)) {
             vTaskDelay(pdMS_TO_TICKS(30));
         }
         M5.Speaker.end();
@@ -179,7 +281,8 @@ void AudioMeter::taskLoop() {
         // Handle pending Red-zone chime safely between frames
         if (chime_pending_.exchange(false, std::memory_order_acq_rel)) {
             const uint8_t vol = chime_volume_.load(std::memory_order_relaxed);
-            playChimeSequence(vol);
+            const uint8_t lvl = chime_level_.load(std::memory_order_relaxed);
+            playChimeSequence(vol, lvl);
             if (!running_.load(std::memory_order_acquire)) {
                 break;
             }

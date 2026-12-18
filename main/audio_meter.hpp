@@ -13,6 +13,16 @@
 
 namespace noise {
 
+struct ToneStep {
+    float freq_hz;
+    uint16_t duration_ms;
+    uint16_t pause_after_ms;
+};
+
+// Pure helpers (host-testable): map escalation level (0..4) to speaker volume and tone sequence.
+uint8_t computeEscalatedVolume(uint8_t base_volume, uint8_t level);
+const ToneStep* chimePatternForLevel(uint8_t level, size_t& out_count);
+
 // Dedicated Core 1 Audio Task that owns both M5.Mic and M5.Speaker (shared I2S0 bus).
 // Continuously captures 16 kHz / 50 ms PDM frames, applies IEC 61672-1 A-weighting,
 // and pauses the microphone cleanly whenever a chime needs to play.
@@ -26,7 +36,8 @@ public:
     void stop();
 
     void setCalibrationOffsetDb(float offset_db);
-    void requestChime(uint8_t speaker_volume);
+    void requestChime(uint8_t base_speaker_volume, uint8_t escalation_level = 0);
+    void cancelChime();
 
     float smoothedDba() const { return smoothed_dba_.load(std::memory_order_relaxed); }
     float rawDba() const { return raw_dba_.load(std::memory_order_relaxed); }
@@ -37,7 +48,7 @@ private:
     static void taskEntry(void* arg);
     void taskLoop();
     void configureAndStartMic();
-    void playChimeSequence(uint8_t volume);
+    void playChimeSequence(uint8_t base_volume, uint8_t level);
 
     TaskHandle_t task_handle_ = nullptr;
 #endif
@@ -51,7 +62,9 @@ private:
     std::atomic<float> raw_dba_{SoundLevelProcessor::kMinDba};
     std::atomic<float> cal_offset_db_{0.0f};
     std::atomic<bool> chime_pending_{false};
+    std::atomic<bool> chime_abort_{false};
     std::atomic<uint8_t> chime_volume_{138};
+    std::atomic<uint8_t> chime_level_{0};
 };
 
 }  // namespace noise

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "a_weighting.hpp"
+#include "audio_meter.hpp"
 #include "config_store.hpp"
 #include "noise_history.hpp"
 #include "power_mgr.hpp"
@@ -226,48 +227,72 @@ void testTrafficStateChimeRepeatAndMute() {
         EXPECT_TRUE(!r.should_chime);
     }
 
-    // Unmute while still in Red -> chimes immediately, then repeats every 10 s
+    // Unmute while still in Red -> chimes at level 0, then escalates 1, 2, 3, 4, 4 every 10 s
     t += 50;
     {
         auto r = sm.update(80.0f, th, false, t);
         EXPECT_TRUE(r.state == noise::LightState::Red);
         EXPECT_TRUE(r.should_chime);
+        EXPECT_TRUE(r.chime_level == 0);
     }
 
-    // Next 9.95 s in Red -> no chime yet
-    for (int i = 0; i < 199; ++i) {
+    // Verify next 5 repeats (at +10s, +20s, +30s, +40s, +50s) escalate 1 -> 2 -> 3 -> 4 -> 4
+    const uint8_t expected_levels[5] = {1, 2, 3, 4, 4};
+    for (int cycle = 0; cycle < 5; ++cycle) {
+        for (int i = 0; i < 199; ++i) {
+            t += 50;
+            auto r = sm.update(80.0f, th, false, t);
+            EXPECT_TRUE(!r.should_chime);
+        }
         t += 50;
-        auto r = sm.update(80.0f, th, false, t);
-        EXPECT_TRUE(!r.should_chime);
-    }
-    // Exactly +10.0 s in Red -> repeat chime fires!
-    t += 50;
-    {
         auto r = sm.update(80.0f, th, false, t);
         EXPECT_TRUE(r.state == noise::LightState::Red);
         EXPECT_TRUE(r.should_chime);
+        EXPECT_TRUE(r.chime_level == expected_levels[cycle]);
     }
 
-    // Another +10.0 s in Red -> third chime fires!
-    int chimes = 0;
-    for (int i = 0; i < 200; ++i) {
-        t += 50;
-        auto r = sm.update(80.0f, th, false, t);
-        if (r.should_chime) ++chimes;
-    }
-    EXPECT_TRUE(chimes == 1);
-
-    // Step down to Yellow -> never chimes while Yellow even after 15 s
+    // Step down to Yellow -> never chimes while Yellow and resets escalation level to 0
     for (int i = 0; i < 80; ++i) {  // 4 s quiet -> Yellow
         t += 50;
         sm.update(40.0f, th, false, t);
     }
     EXPECT_TRUE(sm.state() == noise::LightState::Yellow);
+    EXPECT_TRUE(sm.currentRedChimeLevel() == 0);
     for (int i = 0; i < 300; ++i) {  // 15 s in Yellow
         t += 50;
         auto r = sm.update(60.0f, th, false, t);
         EXPECT_TRUE(!r.should_chime);
     }
+
+    // Re-enter Red -> starts politely at level 0 again!
+    bool re_chimed = false;
+    uint8_t re_level = 99;
+    for (int i = 0; i < 12; ++i) {
+        t += 50;
+        auto r = sm.update(80.0f, th, false, t);
+        if (r.should_chime) {
+            re_chimed = true;
+            re_level = r.chime_level;
+        }
+    }
+    EXPECT_TRUE(re_chimed);
+    EXPECT_TRUE(re_level == 0);
+
+    // Verify progressive volume & tone pattern scaling in audio_meter helpers
+    uint8_t prev_vol = 0;
+    size_t prev_steps = 0;
+    for (uint8_t lvl = 0; lvl <= noise::TrafficStateMachine::kMaxChimeLevel; ++lvl) {
+        const uint8_t vol = noise::computeEscalatedVolume(138, lvl);
+        EXPECT_TRUE(vol > prev_vol);
+        prev_vol = vol;
+
+        size_t cnt = 0;
+        const auto* pat = noise::chimePatternForLevel(lvl, cnt);
+        EXPECT_TRUE(pat != nullptr);
+        EXPECT_TRUE(cnt > prev_steps);
+        prev_steps = cnt;
+    }
+    EXPECT_TRUE(noise::computeEscalatedVolume(212, 4) == 255);
 }
 
 void testConfigPresetsAndSettingsTouch() {

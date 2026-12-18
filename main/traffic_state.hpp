@@ -17,6 +17,7 @@ struct TrafficUpdateResult {
     bool state_changed = false;
     bool entered_red = false;
     bool should_chime = false;
+    uint8_t chime_level = 0;  // 0 (gentle) .. 4 (maximum alarm) while staying in Red
 };
 
 // Balanced anti-flicker traffic light state machine.
@@ -24,7 +25,8 @@ struct TrafficUpdateResult {
 // - Escalates after 1.2 s sustained noise (or 0.6 s if >= red_th + 8 dB)
 // - Holds Yellow/Red for at least 2.5 s before stepping down
 // - Requires 1.5 s below (threshold - 3 dB) to step down
-// - Plays warning chime on Red entry and repeats every 10 s while Red (unless muted)
+// - Plays warning chime on Red entry and repeats every 10 s while Red,
+//   progressively escalating chime_level (0..4) until noise leaves Red
 class TrafficStateMachine {
 public:
     static constexpr uint32_t kEscalationMs = 1200;
@@ -35,6 +37,7 @@ public:
     static constexpr float kHysteresisDb = 3.0f;
     static constexpr uint32_t kRedRepeatChimeMs = 10000;
     static constexpr uint32_t kChimeCooldownMs = kRedRepeatChimeMs;
+    static constexpr uint8_t kMaxChimeLevel = 4;
 
     void reset(uint32_t now_ms = 0);
 
@@ -45,6 +48,7 @@ public:
 
     LightState state() const { return state_; }
     uint32_t timeInStateMs() const { return time_in_state_ms_; }
+    uint8_t currentRedChimeLevel() const { return red_chime_level_; }
 
 private:
     LightState state_ = LightState::Green;
@@ -59,6 +63,7 @@ private:
 
     bool has_chimed_ = false;
     uint32_t last_chime_ms_ = 0;
+    uint8_t red_chime_level_ = 0;
 };
 
 }  // namespace noise

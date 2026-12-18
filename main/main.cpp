@@ -169,6 +169,9 @@ extern "C" void app_main(void) {
 
                 if (btn_b_clicked) {
                     app_cfg.chime_muted = !app_cfg.chime_muted;
+                    if (app_cfg.chime_muted) {
+                        audio_meter.cancelChime();
+                    }
                     config_store.markDirty(app_cfg, loop_start_ms);
                     force_redraw = true;
                 }
@@ -195,7 +198,8 @@ extern "C" void app_main(void) {
         const auto sm_res = traffic_sm.update(live_dba, thresholds, app_cfg.chime_muted, loop_start_ms);
 
         if (sm_res.should_chime) {
-            audio_meter.requestChime(noise::volumeToSpeakerLevel(app_cfg.chime_volume));
+            audio_meter.requestChime(noise::volumeToSpeakerLevel(app_cfg.chime_volume),
+                                     sm_res.chime_level);
         }
 
         // Compute smooth 1.2 Hz sinusoidal pulse (0..1) while in Red

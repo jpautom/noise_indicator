@@ -13,6 +13,7 @@ void TrafficStateMachine::reset(uint32_t now_ms) {
     below_stepdown_ms_ = 0;
     has_chimed_ = false;
     last_chime_ms_ = 0;
+    red_chime_level_ = 0;
 }
 
 TrafficUpdateResult TrafficStateMachine::update(float dba,
@@ -137,11 +138,17 @@ TrafficUpdateResult TrafficStateMachine::update(float dba,
     res.state_changed = (state_ != prev_state);
     res.entered_red = (state_ == LightState::Red && prev_state != LightState::Red);
 
-    if (state_ == LightState::Red && !chime_muted) {
+    if (state_ != LightState::Red) {
+        red_chime_level_ = 0;
+    } else if (!chime_muted) {
         if (!has_chimed_ || (now_ms - last_chime_ms_) >= kRedRepeatChimeMs) {
             res.should_chime = true;
+            res.chime_level = red_chime_level_;
             has_chimed_ = true;
             last_chime_ms_ = now_ms;
+            if (red_chime_level_ < kMaxChimeLevel) {
+                ++red_chime_level_;
+            }
         }
     }
 
